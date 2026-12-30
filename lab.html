@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Low-latency lab — Michael Fields</title>
+<meta name="description" content="Measured results from a home trading-network lab: Arista 7150S, ConnectX-5 and DPDK, plus how a 400 microsecond stall was traced and fixed.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #f4f2ee;
+  --ink: #16181c;
+  --ink-2: #4e5560;
+  --ink-3: #969ca6;
+  --line: #d9d5cd;
+  --accent: #e8590c;
+  --card: #fbfaf8;
+  --head: "Space Grotesk", sans-serif;
+  --mono: "IBM Plex Mono", monospace;
+}
+* { box-sizing: border-box; margin: 0; }
+html { scroll-behavior: smooth; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.65 "IBM Plex Sans", sans-serif; }
+a { color: var(--ink); }
+.wrap { max-width: 1060px; margin: 0 auto; padding: 0 28px; }
+
+nav { border-bottom: 2px solid var(--ink); background: var(--bg); position: sticky; top: 0; z-index: 10; }
+nav .wrap { display: flex; align-items: center; height: 58px; gap: 24px; }
+nav .brand { font-family: var(--head); font-weight: 700; font-size: 16px; text-decoration: none; }
+nav .links { margin-left: auto; display: flex; gap: 22px; }
+nav .links a { color: var(--ink-2); font-size: 13.5px; text-decoration: none; font-family: var(--mono); }
+nav .links a:hover { color: var(--accent); }
+
+.hero-grid { display: grid; grid-template-columns: 1fr auto; gap: 44px; align-items: end; }
+.headshot { width: 190px; height: 230px; object-fit: cover; border: 2px solid var(--ink); }
+.photo-band { border-bottom: 2px solid var(--ink); }
+.photo-band img { display: block; width: 100%; height: 320px; object-fit: cover; object-position: center 30%; }
+header { padding: 80px 0 60px; border-bottom: 2px solid var(--ink); }
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1;
+  background: var(--bg) url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%22560%22%20height%3D%22560%22%20viewBox%3D%220%200%20560%20560%22%20fill%3D%22none%22%3E%0A%3Cg%20stroke%3D%22%239aa1ab%22%20stroke-width%3D%222%22%3E%3Cpath%20d%3D%22M0%2024%20H150%20L194%2068%20V250%22/%3E%3Cpath%20d%3D%22M0%2033%20H141%20L185%2077%20V241%22/%3E%3Cpath%20d%3D%22M0%2042%20H132%20L176%2086%20V232%22/%3E%3Cpath%20d%3D%22M0%2051%20H123%20L167%2095%20V223%22/%3E%3Cpath%20d%3D%22M0%2060%20H114%20L158%20104%20V214%22/%3E%3Cpath%20d%3D%22M372%200%20V120%20L412%20160%20H560%22/%3E%3Cpath%20d%3D%22M381%200%20V111%20L421%20151%20H551%22/%3E%3Cpath%20d%3D%22M390%200%20V102%20L430%20142%20H542%22/%3E%3Cpath%20d%3D%22M399%200%20V93%20L439%20133%20H533%22/%3E%3Cpath%20d%3D%22M0%20470%20H120%20L158%20432%20V382%22/%3E%3Cpath%20d%3D%22M0%20479%20H111%20L149%20441%20V391%22/%3E%3Cpath%20d%3D%22M0%20488%20H102%20L140%20450%20V400%22/%3E%3Cpath%20d%3D%22M0%20497%20H93%20L131%20459%20V409%22/%3E%3Cpath%20d%3D%22M262%20232%20V192%20L286%20168%20V96%22/%3E%3Cpath%20d%3D%22M284%20232%20V184%20L308%20160%20V96%22/%3E%3Cpath%20d%3D%22M306%20232%20V176%20L330%20152%20V96%22/%3E%3Cpath%20d%3D%22M328%20232%20V168%20L352%20144%20V96%22/%3E%3Cpath%20d%3D%22M362%20266%20H400%20L428%20294%20V430%22/%3E%3Cpath%20d%3D%22M362%20290%20H410%20L438%20318%20V430%22/%3E%3Cpath%20d%3D%22M362%20314%20H420%20L448%20342%20V430%22/%3E%3C/g%3E%0A%3Cg%20stroke%3D%22%239aa1ab%22%20stroke-width%3D%222%22%20fill%3D%22%23f4f2ee%22%3E%3Ccircle%20cx%3D%22194%22%20cy%3D%22250%22%20r%3D%224.2%22/%3E%3Ccircle%20cx%3D%22185%22%20cy%3D%22241%22%20r%3D%224.2%22/%3E%3Ccircle%20cx%3D%22176%22%20cy%3D%22232%22%20r%3D%224.2%22/%3E%3Ccircle%20cx%3D%22167%22%20cy%3D%22223%22%20r%3D%224.2%22/%3E%3Ccircle%20cx%3D%22158%22%20cy%3D%22214%22%20r%3D%224.2%22/%3E%3Ccircle%20cx%3D%22158%22%20cy%3D%22382%22%20r%3D%224.2%22/%3E%3Ccircle%20cx%3D%22149%22%20cy%3D%22391%22%20r%3D%224.2%22/%3E%3Ccircle%20cx%3D%22140%22%20cy%3D%22400%22%20r%3D%224.2%22/%3E%3Ccircle%20cx%3D%22131%22%20cy%3D%22409%22%20r%3D%224.2%22/%3E%3Ccircle%20cx%3D%22286%22%20cy%3D%2296%22%20r%3D%223.6%22/%3E%3Ccircle%20cx%3D%22308%22%20cy%3D%2296%22%20r%3D%223.6%22/%3E%3Ccircle%20cx%3D%22330%22%20cy%3D%2296%22%20r%3D%223.6%22/%3E%3Ccircle%20cx%3D%22352%22%20cy%3D%2296%22%20r%3D%223.6%22/%3E%3C/g%3E%0A%3Cg%20stroke%3D%22%239aa1ab%22%20stroke-width%3D%221.5%22%3E%3Cline%20x1%3D%22258%22%20y1%3D%22232%22%20x2%3D%22258%22%20y2%3D%22240%22/%3E%3Cline%20x1%3D%22258%22%20y1%3D%22344%22%20x2%3D%22258%22%20y2%3D%22352%22/%3E%3Cline%20x1%3D%22242%22%20y1%3D%22258%22%20x2%3D%22250%22%20y2%3D%22258%22/%3E%3Cline%20x1%3D%22354%22%20y1%3D%22258%22%20x2%3D%22362%22%20y2%3D%22258%22/%3E%3Cline%20x1%3D%22269%22%20y1%3D%22232%22%20x2%3D%22269%22%20y2%3D%22240%22/%3E%3Cline%20x1%3D%22269%22%20y1%3D%22344%22%20x2%3D%22269%22%20y2%3D%22352%22/%3E%3Cline%20x1%3D%22242%22%20y1%3D%22269%22%20x2%3D%22250%22%20y2%3D%22269%22/%3E%3Cline%20x1%3D%22354%22%20y1%3D%22269%22%20x2%3D%22362%22%20y2%3D%22269%22/%3E%3Cline%20x1%3D%22280%22%20y1%3D%22232%22%20x2%3D%22280%22%20y2%3D%22240%22/%3E%3Cline%20x1%3D%22280%22%20y1%3D%22344%22%20x2%3D%22280%22%20y2%3D%22352%22/%3E%3Cline%20x1%3D%22242%22%20y1%3D%22280%22%20x2%3D%22250%22%20y2%3D%22280%22/%3E%3Cline%20x1%3D%22354%22%20y1%3D%22280%22%20x2%3D%22362%22%20y2%3D%22280%22/%3E%3Cline%20x1%3D%22291%22%20y1%3D%22232%22%20x2%3D%22291%22%20y2%3D%22240%22/%3E%3Cline%20x1%3D%22291%22%20y1%3D%22344%22%20x2%3D%22291%22%20y2%3D%22352%22/%3E%3Cline%20x1%3D%22242%22%20y1%3D%22291%22%20x2%3D%22250%22%20y2%3D%22291%22/%3E%3Cline%20x1%3D%22354%22%20y1%3D%22291%22%20x2%3D%22362%22%20y2%3D%22291%22/%3E%3Cline%20x1%3D%22302%22%20y1%3D%22232%22%20x2%3D%22302%22%20y2%3D%22240%22/%3E%3Cline%20x1%3D%22302%22%20y1%3D%22344%22%20x2%3D%22302%22%20y2%3D%22352%22/%3E%3Cline%20x1%3D%22242%22%20y1%3D%22302%22%20x2%3D%22250%22%20y2%3D%22302%22/%3E%3Cline%20x1%3D%22354%22%20y1%3D%22302%22%20x2%3D%22362%22%20y2%3D%22302%22/%3E%3Cline%20x1%3D%22313%22%20y1%3D%22232%22%20x2%3D%22313%22%20y2%3D%22240%22/%3E%3Cline%20x1%3D%22313%22%20y1%3D%22344%22%20x2%3D%22313%22%20y2%3D%22352%22/%3E%3Cline%20x1%3D%22242%22%20y1%3D%22313%22%20x2%3D%22250%22%20y2%3D%22313%22/%3E%3Cline%20x1%3D%22354%22%20y1%3D%22313%22%20x2%3D%22362%22%20y2%3D%22313%22/%3E%3Cline%20x1%3D%22324%22%20y1%3D%22232%22%20x2%3D%22324%22%20y2%3D%22240%22/%3E%3Cline%20x1%3D%22324%22%20y1%3D%22344%22%20x2%3D%22324%22%20y2%3D%22352%22/%3E%3Cline%20x1%3D%22242%22%20y1%3D%22324%22%20x2%3D%22250%22%20y2%3D%22324%22/%3E%3Cline%20x1%3D%22354%22%20y1%3D%22324%22%20x2%3D%22362%22%20y2%3D%22324%22/%3E%3Cline%20x1%3D%22335%22%20y1%3D%22232%22%20x2%3D%22335%22%20y2%3D%22240%22/%3E%3Cline%20x1%3D%22335%22%20y1%3D%22344%22%20x2%3D%22335%22%20y2%3D%22352%22/%3E%3Cline%20x1%3D%22242%22%20y1%3D%22335%22%20x2%3D%22250%22%20y2%3D%22335%22/%3E%3Cline%20x1%3D%22354%22%20y1%3D%22335%22%20x2%3D%22362%22%20y2%3D%22335%22/%3E%3Cline%20x1%3D%22346%22%20y1%3D%22232%22%20x2%3D%22346%22%20y2%3D%22240%22/%3E%3Cline%20x1%3D%22346%22%20y1%3D%22344%22%20x2%3D%22346%22%20y2%3D%22352%22/%3E%3Cline%20x1%3D%22242%22%20y1%3D%22346%22%20x2%3D%22250%22%20y2%3D%22346%22/%3E%3Cline%20x1%3D%22354%22%20y1%3D%22346%22%20x2%3D%22362%22%20y2%3D%22346%22/%3E%3C/g%3E%0A%3Crect%20x%3D%22250%22%20y%3D%22240%22%20width%3D%22104%22%20height%3D%22104%22%20rx%3D%226%22%20fill%3D%22%23c3c8cf%22%20stroke%3D%22%239aa1ab%22%20stroke-width%3D%221.5%22/%3E%3Crect%20x%3D%22266%22%20y%3D%22256%22%20width%3D%2272%22%20height%3D%2272%22%20rx%3D%223%22%20fill%3D%22%23d6dade%22%20stroke%3D%22%23aab0b9%22%20stroke-width%3D%221%22/%3E%0A%3Cg%20stroke%3D%22%239aa1ab%22%20stroke-width%3D%221.2%22%3E%3Crect%20x%3D%2290%22%20y%3D%22300%22%20width%3D%2234%22%20height%3D%2226%22%20rx%3D%223%22%20fill%3D%22%23c3c8cf%22%20stroke%3D%22%239aa1ab%22%20stroke-width%3D%221.2%22/%3E%3Cline%20x1%3D%2295%22%20y1%3D%22294%22%20x2%3D%2295%22%20y2%3D%22300%22/%3E%3Cline%20x1%3D%2295%22%20y1%3D%22326%22%20x2%3D%2295%22%20y2%3D%22332%22/%3E%3Cline%20x1%3D%22103%22%20y1%3D%22294%22%20x2%3D%22103%22%20y2%3D%22300%22/%3E%3Cline%20x1%3D%22103%22%20y1%3D%22326%22%20x2%3D%22103%22%20y2%3D%22332%22/%3E%3Cline%20x1%3D%22111%22%20y1%3D%22294%22%20x2%3D%22111%22%20y2%3D%22300%22/%3E%3Cline%20x1%3D%22111%22%20y1%3D%22326%22%20x2%3D%22111%22%20y2%3D%22332%22/%3E%3Cline%20x1%3D%22119%22%20y1%3D%22294%22%20x2%3D%22119%22%20y2%3D%22300%22/%3E%3Cline%20x1%3D%22119%22%20y1%3D%22326%22%20x2%3D%22119%22%20y2%3D%22332%22/%3E%3Crect%20x%3D%22448%22%20y%3D%22180%22%20width%3D%2234%22%20height%3D%2226%22%20rx%3D%223%22%20fill%3D%22%23c3c8cf%22%20stroke%3D%22%239aa1ab%22%20stroke-width%3D%221.2%22/%3E%3Cline%20x1%3D%22453%22%20y1%3D%22174%22%20x2%3D%22453%22%20y2%3D%22180%22/%3E%3Cline%20x1%3D%22453%22%20y1%3D%22206%22%20x2%3D%22453%22%20y2%3D%22212%22/%3E%3Cline%20x1%3D%22461%22%20y1%3D%22174%22%20x2%3D%22461%22%20y2%3D%22180%22/%3E%3Cline%20x1%3D%22461%22%20y1%3D%22206%22%20x2%3D%22461%22%20y2%3D%22212%22/%3E%3Cline%20x1%3D%22469%22%20y1%3D%22174%22%20x2%3D%22469%22%20y2%3D%22180%22/%3E%3Cline%20x1%3D%22469%22%20y1%3D%22206%22%20x2%3D%22469%22%20y2%3D%22212%22/%3E%3Cline%20x1%3D%22477%22%20y1%3D%22174%22%20x2%3D%22477%22%20y2%3D%22180%22/%3E%3Cline%20x1%3D%22477%22%20y1%3D%22206%22%20x2%3D%22477%22%20y2%3D%22212%22/%3E%3Crect%20x%3D%22470%22%20y%3D%22470%22%20width%3D%2234%22%20height%3D%2226%22%20rx%3D%223%22%20fill%3D%22%23c3c8cf%22%20stroke%3D%22%239aa1ab%22%20stroke-width%3D%221.2%22/%3E%3Cline%20x1%3D%22475%22%20y1%3D%22464%22%20x2%3D%22475%22%20y2%3D%22470%22/%3E%3Cline%20x1%3D%22475%22%20y1%3D%22496%22%20x2%3D%22475%22%20y2%3D%22502%22/%3E%3Cline%20x1%3D%22483%22%20y1%3D%22464%22%20x2%3D%22483%22%20y2%3D%22470%22/%3E%3Cline%20x1%3D%22483%22%20y1%3D%22496%22%20x2%3D%22483%22%20y2%3D%22502%22/%3E%3Cline%20x1%3D%22491%22%20y1%3D%22464%22%20x2%3D%22491%22%20y2%3D%22470%22/%3E%3Cline%20x1%3D%22491%22%20y1%3D%22496%22%20x2%3D%22491%22%20y2%3D%22502%22/%3E%3Cline%20x1%3D%22499%22%20y1%3D%22464%22%20x2%3D%22499%22%20y2%3D%22470%22/%3E%3Cline%20x1%3D%22499%22%20y1%3D%22496%22%20x2%3D%22499%22%20y2%3D%22502%22/%3E%3Crect%20x%3D%22150%22%20y%3D%22120%22%20width%3D%2234%22%20height%3D%2226%22%20rx%3D%223%22%20fill%3D%22%23c3c8cf%22%20stroke%3D%22%239aa1ab%22%20stroke-width%3D%221.2%22/%3E%3Cline%20x1%3D%22155%22%20y1%3D%22114%22%20x2%3D%22155%22%20y2%3D%22120%22/%3E%3Cline%20x1%3D%22155%22%20y1%3D%22146%22%20x2%3D%22155%22%20y2%3D%22152%22/%3E%3Cline%20x1%3D%22163%22%20y1%3D%22114%22%20x2%3D%22163%22%20y2%3D%22120%22/%3E%3Cline%20x1%3D%22163%22%20y1%3D%22146%22%20x2%3D%22163%22%20y2%3D%22152%22/%3E%3Cline%20x1%3D%22171%22%20y1%3D%22114%22%20x2%3D%22171%22%20y2%3D%22120%22/%3E%3Cline%20x1%3D%22171%22%20y1%3D%22146%22%20x2%3D%22171%22%20y2%3D%22152%22/%3E%3Cline%20x1%3D%22179%22%20y1%3D%22114%22%20x2%3D%22179%22%20y2%3D%22120%22/%3E%3Cline%20x1%3D%22179%22%20y1%3D%22146%22%20x2%3D%22179%22%20y2%3D%22152%22/%3E%3C/g%3E%0A%3Cg%20fill%3D%22%239aa1ab%22%3E%3Ccircle%20cx%3D%22210%22%20cy%3D%22455%22%20r%3D%223.2%22/%3E%3Ccircle%20cx%3D%22232%22%20cy%3D%22455%22%20r%3D%223.2%22/%3E%3Ccircle%20cx%3D%22254%22%20cy%3D%22455%22%20r%3D%223.2%22/%3E%3Ccircle%20cx%3D%22276%22%20cy%3D%22455%22%20r%3D%223.2%22/%3E%3Ccircle%20cx%3D%22298%22%20cy%3D%22455%22%20r%3D%223.2%22/%3E%3Ccircle%20cx%3D%22320%22%20cy%3D%22455%22%20r%3D%223.2%22/%3E%3Ccircle%20cx%3D%22342%22%20cy%3D%22455%22%20r%3D%223.2%22/%3E%3Ccircle%20cx%3D%2240%22%20cy%3D%22180%22%20r%3D%223.2%22/%3E%3Ccircle%20cx%3D%2260%22%20cy%3D%22180%22%20r%3D%223.2%22/%3E%3Ccircle%20cx%3D%2280%22%20cy%3D%22180%22%20r%3D%223.2%22/%3E%3Ccircle%20cx%3D%22100%22%20cy%3D%22180%22%20r%3D%223.2%22/%3E%3Ccircle%20cx%3D%22120%22%20cy%3D%22180%22%20r%3D%223.2%22/%3E%3C/g%3E%0A%3Cg%20stroke%3D%22%23e8590c%22%20stroke-width%3D%222.2%22%3E%3Cpath%20d%3D%22M0%20340%20H90%20L130%20380%20V560%22/%3E%3Cpath%20d%3D%22M520%200%20V70%20L484%20106%20V210%22/%3E%3Cpath%20d%3D%22M560%20330%20H470%20L438%20362%20V560%22/%3E%3Cpath%20d%3D%22M200%20560%20V520%20L240%20480%20H330%22/%3E%3C/g%3E%0A%3Cg%20fill%3D%22%23e8590c%22%3E%3Ccircle%20cx%3D%22484%22%20cy%3D%22215%22%20r%3D%224%22/%3E%3Ccircle%20cx%3D%22335%22%20cy%3D%22480%22%20r%3D%224%22/%3E%3C/g%3E%0A%3C/svg%3E") repeat;
+  background-size: 560px 560px;
+  opacity: 1;
+}
+body { background: transparent; }
+body::before { opacity: 0.33; background-color: transparent; }
+html { background: var(--bg); }
+nav, header .wrap, section .wrap, footer .wrap { position: relative; }
+.idx { font-family: var(--mono); color: var(--accent); font-size: 13px; margin-bottom: 18px; }
+h1 { font-family: var(--head); font-size: clamp(46px, 8vw, 84px); line-height: 0.98; font-weight: 700; letter-spacing: -0.03em; text-transform: uppercase; }
+h1 .thin { color: var(--accent); }
+.role-row { display: flex; gap: 28px; margin-top: 26px; flex-wrap: wrap; align-items: baseline; }
+.role { font-family: var(--head); font-size: 20px; font-weight: 600; }
+.loc { font-family: var(--mono); font-size: 13px; color: var(--ink-3); }
+.hero-sum { margin-top: 22px; max-width: 640px; color: var(--ink-2); font-size: 16px; background: var(--card); border: 2px solid var(--ink); padding: 16px 20px; }
+.jobs-box { background: var(--card); border: 2px solid var(--ink); padding: 6px 24px; }
+.hero-cta { margin-top: 30px; display: flex; gap: 10px; flex-wrap: wrap; }
+.btn {
+  font-family: var(--mono); font-size: 13.5px; text-decoration: none;
+  padding: 11px 20px; border: 2px solid var(--ink); color: var(--ink); background: var(--card);
+}
+.btn:hover { background: var(--ink); color: var(--bg); }
+.btn.primary { background: var(--ink); color: var(--bg); }
+.btn.primary:hover { background: var(--accent); border-color: var(--accent); }
+
+section { padding: 58px 0; border-bottom: 2px solid var(--ink); }
+.sec-head { display: flex; align-items: baseline; gap: 16px; margin-bottom: 30px; }
+.sec-head .num { font-family: var(--mono); color: var(--accent); font-size: 13px; }
+h2 { font-family: var(--head); font-size: 30px; font-weight: 700; text-transform: uppercase; letter-spacing: -0.01em; }
+
+.job { display: grid; grid-template-columns: 150px 1fr; gap: 18px; padding: 20px 0; border-top: 1px solid var(--line); }
+.job:first-of-type { border-top: 0; padding-top: 0; }
+.job .when { font-family: var(--mono); font-size: 12.5px; color: var(--ink-3); padding-top: 4px; }
+.job h3 { font-family: var(--head); font-size: 17px; font-weight: 600; }
+.job .org { color: var(--accent); font-weight: 600; font-size: 14px; }
+.job ul { margin: 8px 0 0 18px; color: var(--ink-2); font-size: 14px; }
+.job li { margin: 4px 0; }
+
+.repo-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 2px; background: var(--ink); border: 2px solid var(--ink); }
+.repo { background: var(--card); padding: 22px; text-decoration: none; display: flex; flex-direction: column; gap: 8px; }
+.repo:hover { background: #fff; }
+.repo:hover .name { color: var(--accent); }
+.repo .name { font-family: var(--head); font-size: 17px; font-weight: 600; }
+.repo .desc { color: var(--ink-2); font-size: 13.5px; flex: 1; }
+.repo .meta { font-family: var(--mono); font-size: 11.5px; color: var(--ink-3); }
+
+.lab-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.lab { background: var(--card); border: 2px solid var(--ink); padding: 22px; }
+.lab h3 { font-family: var(--head); font-size: 17px; }
+.lab .stack { font-family: var(--mono); font-size: 11.5px; color: var(--accent); margin: 8px 0 10px; }
+.lab p { color: var(--ink-2); font-size: 13.5px; }
+
+.skills dl { display: grid; grid-template-columns: 200px 1fr; gap: 0; border: 2px solid var(--ink); background: var(--card); }
+.skills dt { font-family: var(--head); font-weight: 600; font-size: 14px; padding: 14px 18px; border-top: 1px solid var(--line); }
+.skills dd { color: var(--ink-2); font-size: 14px; padding: 14px 18px 14px 0; border-top: 1px solid var(--line); }
+.skills dt:first-of-type, .skills dd:first-of-type { border-top: 0; }
+
+footer { padding: 46px 0 64px; }
+footer .big { font-family: var(--head); font-size: 28px; font-weight: 700; margin-bottom: 18px; }
+footer .big a { color: var(--accent); text-decoration: none; }
+footer .flinks { display: flex; gap: 20px; font-family: var(--mono); font-size: 13px; }
+footer .flinks a { color: var(--ink-2); text-decoration: none; }
+footer .flinks a:hover { color: var(--accent); }
+
+@media (max-width: 760px) {
+  .hero-grid { grid-template-columns: 1fr; }
+  .headshot { width: 140px; height: 170px; order: -1; }
+  .job { grid-template-columns: 1fr; gap: 4px; }
+  .repo-grid, .lab-grid { grid-template-columns: 1fr; }
+  .skills dl { grid-template-columns: 1fr; }
+  .skills dd { padding-left: 18px; padding-top: 0; border-top: 0; }
+}
+
+header { padding: 56px 0 44px; }
+h1 { font-size: clamp(38px, 6.4vw, 66px); }
+h3.sub { font-family: var(--head); font-size: 19px; font-weight: 600; margin: 34px 0 10px; }
+.box { background: var(--card); border: 2px solid var(--ink); padding: 22px 24px; }
+.box p + p, .prose p + p { margin-top: 12px; }
+.prose { max-width: 720px; color: var(--ink-2); }
+.prose strong { color: var(--ink); font-weight: 600; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; background: var(--ink); border: 2px solid var(--ink); }
+.stat { background: var(--card); padding: 18px 20px; }
+.stat b { display: block; font-family: var(--head); font-size: 30px; line-height: 1.15; }
+.stat span { color: var(--ink-2); font-size: 13.5px; }
+.chart-title { font-family: var(--head); font-weight: 600; font-size: 17px; }
+.chart-note { color: var(--ink-2); font-size: 13.5px; margin: 2px 0 12px; }
+.pick { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.pick button { font: 500 13px var(--mono); padding: 9px 14px; border: 2px solid var(--ink); background: var(--card); color: var(--ink); cursor: pointer; }
+.pick button[aria-pressed=true] { background: var(--ink); color: var(--bg); }
+.pick button:focus-visible, a:focus-visible, .scroll:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.plot { position: relative; margin-top: 18px; }
+.plot svg, .diagram svg { display: block; width: 100%; height: auto; }
+.plot text, .diagram text { font-family: "IBM Plex Sans", sans-serif; }
+.key { display: flex; gap: 20px; flex-wrap: wrap; font-size: 13.5px; color: var(--ink-2); }
+.key i { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 7px; }
+.tip { position: absolute; pointer-events: none; background: var(--ink); color: #fff; font-size: 13px; line-height: 1.5; padding: 8px 11px; white-space: nowrap; display: none; }
+.scroll { overflow-x: auto; max-width: 100%; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; background: var(--card); }
+th, td { padding: 10px 12px; text-align: right; border-top: 1px solid var(--line); white-space: nowrap; font-variant-numeric: tabular-nums; }
+th { border-top: 0; font-weight: 600; color: var(--ink); }
+td { color: var(--ink-2); }
+th:nth-child(-n+3), td:nth-child(-n+3), th:last-child, td:last-child { text-align: left; }
+ol.trace { list-style: none; padding: 0; counter-reset: s; border-left: 2px solid var(--ink); margin: 14px 0 0 12px; max-width: 760px; }
+ol.trace li { counter-increment: s; position: relative; padding: 0 0 20px 30px; color: var(--ink-2); }
+ol.trace li::before { content: counter(s); position: absolute; left: -14px; top: 0; width: 26px; height: 26px; background: var(--card); border: 2px solid var(--ink); color: var(--ink); font: 500 12px/22px var(--mono); text-align: center; }
+ol.trace li:last-child { padding-bottom: 0; }
+ol.trace strong { color: var(--ink); }
+.chain { font-family: var(--mono); font-size: 13.5px; line-height: 2; color: var(--ink); overflow-wrap: anywhere; }
+code { font-family: var(--mono); font-size: .92em; color: var(--ink); }
+.two > *, .stats > * { min-width: 0; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.two h3 { font-family: var(--head); font-size: 17px; margin-bottom: 6px; }
+.two p, .two li { color: var(--ink-2); font-size: 14px; }
+.two ul { padding-left: 18px; }
+.diagram svg.tall { display: none; }
+@media (max-width: 760px) { .stats { grid-template-columns: 1fr 1fr; } .two { grid-template-columns: 1fr; } .stat b { font-size: 25px; } .box { padding: 18px 16px; } nav .links { gap: 14px; } nav .wrap { gap: 12px; } nav .links a { white-space: nowrap; font-size: 12.5px; } footer .big { font-size: 19px; overflow-wrap: anywhere; } footer .flinks { flex-wrap: wrap; } .diagram .wide { display: none; } .diagram svg.tall { display: block; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<nav><div class="wrap">
+  <a class="brand" href="index.html">MF</a>
+  <div class="links"><a href="#results">results</a><a href="#stall">case study</a><a href="#setup">setup</a></div>
+</div></nav>
+<main>
+<header><div class="wrap">
+  <h1>Low-latency lab<span class="thin">.</span></h1>
+  <p class="hero-sum">A trading-style network I built at home from real hardware. A simulated exchange sends prices through an Arista switch, a simulated trader answers, and I measure every round trip. These are the results, including the problems I had to track down.</p>
+</div></header>
+
+<section id="results"><div class="wrap">
+  <div class="sec-head"><h2>Results</h2></div>
+  <div class="stats" id="stats"></div>
+  <p class="chart-note" style="margin-top:10px">Last tested <span id="updated"></span>. Simulated prices at 100,000 a second, one at a time.</p>
+
+  <div class="box" style="margin-top:26px">
+    <div class="chart-title">Fixing one stall removed the slow tail</div>
+    <p class="chart-note">Round-trip time in microseconds, from the typical trip to the slowest one. The scale is logarithmic: each step up is 10 times slower.</p>
+    <div class="pick" id="pick" role="group" aria-label="Prices sent together"></div>
+    <div class="key"><span><i style="background:#7b828d"></i>Before the fix</span><span><i style="background:#e8590c"></i>After the fix</span></div>
+    <div class="plot" id="plot"></div>
+  </div>
+
+  <h3 class="sub">Every published run</h3>
+  <div class="scroll box" style="padding:0" tabindex="0" role="region" aria-label="Table of every published run"><table><thead><tr><th>Date</th><th>Cable</th><th>Sent together</th><th>Median</th><th>99%</th><th>99.9%</th><th>99.99%</th><th>Worst</th><th>Lost</th><th>Note</th></tr></thead><tbody id="rows"></tbody></table></div>
+  <p class="chart-note" style="margin-top:8px">Times are microseconds. Runs with a known problem stay in the table and are marked.</p>
+</div></section>
+
+<section id="stall"><div class="wrap">
+  <div class="sec-head"><h2>Case study: the 400-microsecond stall</h2></div>
+  <div class="prose">
+    <p><strong>About once a second, every core in the server froze for roughly 400 microseconds.</strong> The typical round trip was 15 µs, so a price caught in a freeze could take more than 25 times longer. Fewer than 1 trip in 1,000 was hit, so the median looked perfectly healthy.</p>
+    <p>The freezes were system management interrupts (SMIs), where the server's firmware takes over the processor and the operating system can't stop it. That made a firmware fault look likely. It wasn't one.</p>
+  </div>
+  <h3 class="sub">How I traced it</h3>
+  <ol class="trace">
+    <li><strong>Confirmed it was firmware.</strong> The processor's own SMI counter rose by one with each freeze.</li>
+    <li><strong>Suspected the wrong things first.</strong> I tested the server's management controller, then a chipset input pin. The Intel chipset datasheet and a register read ruled the pin out.</li>
+    <li><strong>Caught the trigger in the act.</strong> Polling the chipset's status flags more than a million times a second showed the same flag at 30 of 30 freezes: software was calling the firmware.</li>
+    <li><strong>Matched it to Linux.</strong> Kernel tracing showed a background worker running at 40 of 40 freezes, against 0.1% of the rest of the time.</li>
+    <li><strong>Followed the call back to its source.</strong> The worker was making UEFI calls for <code>df</code>, the disk-space command, which was being run by my SSH client's monitoring bar.</li>
+  </ol>
+  <h3 class="sub">The full chain</h3>
+  <div class="box"><p class="chain">SSH client monitoring loop → df every second → efivarfs free-space check → UEFI runtime call → firmware interrupt → all cores stop for ~400 µs</p></div>
+  <h3 class="sub">The fix</h3>
+  <div class="prose">
+    <p>I turned off one checkbox. The next check found no freezes and no firmware interrupts in 20 seconds. The 99.99% round trip fell from 299 µs to 17.5 µs, and the worst from 426 µs to 29 µs. The median barely moved.</p>
+    <p><strong>What I took from it:</strong> monitoring can cause the problem it's meant to find, and a firmware freeze doesn't always start in firmware.</p>
+  </div>
+</div></section>
+
+<section id="setup"><div class="wrap">
+  <div class="sec-head"><h2>Setup</h2></div>
+  <div class="box diagram">
+  <svg class="wide" viewBox="0 40 900 200" role="img" aria-label="A price leaves the exchange program on network port 1, crosses the Arista switch, and reaches the trader program on port 2. The order returns the same way.">
+    <g fill="#fbfaf8" stroke="#16181c" stroke-width="2"><rect x="10" y="60" width="230" height="130"/><rect x="335" y="60" width="230" height="130"/><rect x="660" y="60" width="230" height="130"/></g>
+    <g fill="#16181c" font-size="17" font-weight="600" text-anchor="middle"><text x="125" y="102">Exchange program</text><text x="450" y="102">Arista 7150S</text><text x="775" y="102">Trader program</text></g>
+    <g fill="#4e5560" font-size="14" text-anchor="middle"><text x="125" y="130">ConnectX-5, port 1</text><text x="125" y="152">own protected core</text><text x="450" y="130">routes between two networks</text><text x="450" y="152">stamps packets in hardware</text><text x="775" y="130">ConnectX-5, port 2</text><text x="775" y="152">own protected core</text></g>
+    <g stroke="#e8590c" stroke-width="2.5" fill="none"><path d="M242 100H324"/><path d="M567 100H649"/></g><g fill="#e8590c"><path d="M334 100l-12-6v12z"/><path d="M659 100l-12-6v12z"/></g>
+    <g stroke="#16181c" stroke-width="2.5" fill="none"><path d="M333 152H251"/><path d="M658 152H576"/></g><g fill="#16181c"><path d="M241 152l12-6v12z"/><path d="M566 152l12-6v12z"/></g>
+    <g fill="#16181c" font-size="14" text-anchor="middle"><text x="288" y="88">price</text><text x="613" y="88">price</text><text x="288" y="176">order</text><text x="613" y="176">order</text></g>
+    <text x="450" y="228" fill="#4e5560" font-size="14" text-anchor="middle">Both programs run on one Dell R730xd, but every packet leaves the server and crosses the switch.</text>
+  </svg>
+  <svg class="tall" viewBox="0 0 300 430" role="img" aria-label="A price goes from the exchange program, through the Arista switch, to the trader program. The order returns the same way.">
+    <g fill="#fbfaf8" stroke="#16181c" stroke-width="2"><rect x="10" y="4" width="280" height="84"/><rect x="10" y="150" width="280" height="84"/><rect x="10" y="296" width="280" height="84"/></g>
+    <g fill="#16181c" font-size="17" font-weight="600" text-anchor="middle"><text x="150" y="33">Exchange program</text><text x="150" y="179">Arista 7150S</text><text x="150" y="325">Trader program</text></g>
+    <g fill="#4e5560" font-size="14" text-anchor="middle"><text x="150" y="54">ConnectX-5, port 1</text><text x="150" y="74">own protected core</text><text x="150" y="200">routes between two networks</text><text x="150" y="220">stamps packets in hardware</text><text x="150" y="346">ConnectX-5, port 2</text><text x="150" y="366">own protected core</text></g>
+    <g stroke="#e8590c" stroke-width="2.5"><path d="M110 90V138M110 236V284"/></g><g fill="#e8590c"><path d="M110 148l-6-12h12zM110 294l-6-12h12z"/></g>
+    <g stroke="#16181c" stroke-width="2.5"><path d="M190 148V100M190 294V246"/></g><g fill="#16181c"><path d="M190 90l-6 12h12zM190 236l-6 12h12z"/></g>
+    <g fill="#16181c" font-size="14"><text x="100" y="123" text-anchor="end">price</text><text x="100" y="269" text-anchor="end">price</text><text x="200" y="123">order</text><text x="200" y="269">order</text></g>
+    <g fill="#4e5560" font-size="13" text-anchor="middle"><text x="150" y="404">Both programs run on one Dell R730xd, but</text><text x="150" y="422">every packet crosses the switch.</text></g>
+  </svg></div>
+  <div class="two" style="margin-top:16px">
+    <div class="box"><h3>How it's measured</h3><ul>
+      <li>The clock covers the whole loop: price out, decision, order back.</li>
+      <li>DPDK bypasses the Linux network stack.</li>
+      <li>Late sends count against the result, so a freeze can't hide.</li>
+      <li>The switch's hardware timestamps check the trader's side separately. They read <span id="sw"></span> µs.</li></ul></div>
+    <div class="box"><h3>What it doesn't show</h3><ul>
+      <li>Prices and orders are simulated. No exchange is connected.</li>
+      <li>The trader makes a very simple decision, so this measures the network and server, not a strategy.</li>
+      <li>Professional figures usually time only the trading server, so they aren't directly comparable.</li>
+      <li>I wrote the test tools with AI assistance and ran them on my own hardware.</li></ul></div>
+  </div>
+</div></section>
+</main>
+<footer><div class="wrap">
+  <div class="big">Let's talk → <a href="mailto:michael.fields.2019@gmail.com">michael.fields.2019@gmail.com</a></div>
+  <div class="flinks"><a href="index.html">Back to resume</a><a href="https://github.com/msf2105" target="_blank" rel="noopener">GitHub</a><a href="https://www.linkedin.com/in/mikeinkc2014/" target="_blank" rel="noopener">LinkedIn</a></div>
+</div></footer>
+<script type="application/json" id="seed">{
+ "updated": "2026-12-30",
+ "runs": [
+  {"date":"2026-12-29","cable":"RJ45","burst":1,"median":15.02,"p99":15.22,"p999":15.37,"p9999":299.26,"worst":425.56,"lost":0,"switch":null,"flag":"Stall present"},
+  {"date":"2026-12-29","cable":"RJ45","burst":10,"median":17.46,"p99":18.61,"p999":20.40,"p9999":318.72,"worst":408.51,"lost":0,"switch":null,"flag":"Stall present"},
+  {"date":"2026-12-29","cable":"RJ45","burst":50,"median":21.14,"p99":25.17,"p999":27.34,"p9999":350.46,"worst":402.90,"lost":0,"switch":null,"flag":"Stall present"},
+  {"date":"2026-12-30","cable":"RJ45","burst":1,"median":14.98,"p99":15.26,"p999":15.41,"p9999":17.49,"worst":29.02,"lost":0,"switch":7.46,"flag":""},
+  {"date":"2026-12-30","cable":"RJ45","burst":10,"median":17.39,"p99":18.61,"p999":19.89,"p9999":22.00,"worst":56.28,"lost":0,"switch":8.12,"flag":""},
+  {"date":"2026-12-30","cable":"RJ45","burst":50,"median":21.07,"p99":25.17,"p999":27.09,"p9999":29.71,"worst":46.74,"lost":0,"switch":8.55,"flag":""}
+ ]
+}
+</script>
+<script>
+const $=i=>document.getElementById(i), P=[["median","Median"],["p99","99%"],["p999","99.9%"],["p9999","99.99%"],["worst","Worst"]];
+const f=v=>v>=100?v.toFixed(0):v.toFixed(1), label=b=>b===1?"1 at a time":b+" at a time";
+const day=s=>new Date(s+"T12:00:00").toLocaleDateString("en-US",{year:"numeric",month:"short",day:"numeric"});
+let D,burst=1;
+function pair(){const r=D.runs.filter(x=>x.burst===burst&&x.cable==="RJ45");return [r.filter(x=>x.flag).at(-1),r.find(x=>!x.flag)];}
+function draw(){
+  const [a,b]=pair(),W=Math.max(300,$("plot").clientWidth),S=W<560,H=S?300:340,L=44,R=S?26:40,T=20,B=34;
+  const x=i=>L+(S?14:30)+i*(W-L-R-(S?14:30))/4, y=v=>T+(H-T-B)*(1-Math.log10(v/5)/Math.log10(100));
+  let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Before the fix the 99.99% round trip was ${f(a.p9999)} microseconds and the worst ${f(a.worst)}. After, ${f(b.p9999)} and ${f(b.worst)}.">`;
+  for(const v of [10,100]) s+=`<line x1="${L}" x2="${W-6}" y1="${y(v)}" y2="${y(v)}" stroke="#d9d5cd"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end" font-size="13" fill="#4e5560">${v}</text>`;
+  P.forEach((p,i)=>s+=`<text x="${x(i)}" y="${H-8}" text-anchor="middle" font-size="13" fill="#4e5560">${p[1]}</text>`);
+  s+=`<line id="cross" y1="${T}" y2="${H-B}" stroke="#4e5560" stroke-dasharray="3 3" visibility="hidden"/>`;
+  for(const [r,c,up] of [[a,"#7b828d",1],[b,"#e8590c",0]]){
+    s+=`<polyline fill="none" stroke="${c}" stroke-width="2.5" stroke-linejoin="round" points="${P.map((p,i)=>x(i)+","+y(r[p[0]])).join(" ")}"/>`;
+    P.forEach((p,i)=>{s+=`<circle cx="${x(i)}" cy="${y(r[p[0]])}" r="4.5" fill="${c}" stroke="#fbfaf8" stroke-width="2"/>`; if(i>2||(i===0&&!up)) s+=`<text x="${x(i)}" y="${y(r[p[0]])+(up?-12:22)}" text-anchor="middle" font-size="14" font-weight="600" fill="#16181c">${f(r[p[0]])}</text>`;});
+  }
+  $("plot").innerHTML=s+'</svg><div class="tip" id="tip"></div>';
+  const el=$("plot"),tip=$("tip"),cr=el.querySelector("#cross");
+  el.onpointermove=e=>{const q=el.getBoundingClientRect(),m=e.clientX-q.left;let i=0;for(let k=1;k<5;k++)if(Math.abs(x(k)-m)<Math.abs(x(i)-m))i=k;
+    cr.setAttribute("x1",x(i));cr.setAttribute("x2",x(i));cr.setAttribute("visibility","visible");
+    tip.innerHTML=`<b>${P[i][1]}</b><br>Before: ${a[P[i][0]].toFixed(2)} µs<br>After: ${b[P[i][0]].toFixed(2)} µs`;tip.style.display="block";
+    tip.style.left=Math.min(Math.max(0,x(i)+12),W-tip.offsetWidth)+"px";tip.style.top="96px";};
+  el.onpointerleave=()=>{tip.style.display="none";cr.setAttribute("visibility","hidden");};
+}
+function render(d){D=d;
+  const ok=d.runs.filter(r=>!r.flag&&r.burst===1),n=ok.at(-1);
+  $("updated").textContent=day(n.date);
+  $("stats").innerHTML=[[n.median.toFixed(1)+" µs","typical round trip"],[n.p9999.toFixed(1)+" µs","or faster for 99.99% of trips"],[n.worst.toFixed(0)+" µs","slowest trip in the run"],[n.lost,"packets lost"]].map(s=>`<div class="stat"><b>${s[0]}</b><span>${s[1]}</span></div>`).join("");
+  if(n.switch!=null)$("sw").textContent=n.switch.toFixed(2);
+  $("rows").innerHTML=[...d.runs].reverse().map(r=>`<tr><td>${day(r.date)}</td><td>${r.cable}</td><td>${r.burst}</td>${P.map(p=>`<td>${r[p[0]].toFixed(2)}</td>`).join("")}<td>${r.lost}</td><td>${r.flag||"Clean"}</td></tr>`).join("");
+  $("pick").innerHTML=[1,10,50].map(b=>`<button type="button" data-b="${b}" aria-pressed="${b===burst}">${label(b)}</button>`).join("");
+  $("pick").onclick=e=>{const b=+e.target.dataset.b;if(!b)return;burst=b;document.querySelectorAll("#pick button").forEach(k=>k.setAttribute("aria-pressed",+k.dataset.b===b));draw();};
+  draw();}
+render(JSON.parse($("seed").textContent));
+if(location.protocol.startsWith("http"))fetch("data.json",{cache:"no-cache"}).then(r=>r.ok?r.json():0).then(d=>{if(d&&d.runs)render(d);}).catch(()=>{});
+let w=innerWidth;addEventListener("resize",()=>{if(innerWidth!==w){w=innerWidth;draw();}});
+</script>
+</body>
+</html>
