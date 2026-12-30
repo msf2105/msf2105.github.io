@@ -6,6 +6,15 @@
   {"date":"2026-12-29","cable":"RJ45","burst":50,"median":21.14,"p99":25.17,"p999":27.34,"p9999":350.46,"worst":402.90,"lost":0,"switch":null,"flag":"Stall present"},
   {"date":"2026-12-30","cable":"RJ45","burst":1,"median":14.98,"p99":15.26,"p999":15.41,"p9999":17.49,"worst":29.02,"lost":0,"switch":7.46,"flag":""},
   {"date":"2026-12-30","cable":"RJ45","burst":10,"median":17.39,"p99":18.61,"p999":19.89,"p9999":22.00,"worst":56.28,"lost":0,"switch":8.12,"flag":""},
-  {"date":"2026-12-30","cable":"RJ45","burst":50,"median":21.07,"p99":25.17,"p999":27.09,"p9999":29.71,"worst":46.74,"lost":0,"switch":8.55,"flag":""}
+  {"date":"2026-12-30","cable":"RJ45","burst":50,"median":21.07,"p99":25.17,"p999":27.09,"p9999":29.71,"worst":46.74,"lost":0,"switch":8.55,"flag":""},
+  {"date":"2026-12-30","cable":"DAC","burst":1,"median":4.49,"p99":4.71,"p999":4.89,"p9999":6.96,"worst":43.34,"lost":0,"switch":2.24,"flag":"","note":"Before tuning"},
+  {"date":"2026-12-30","cable":"DAC","burst":10,"median":6.99,"p99":8.18,"p999":9.61,"p9999":11.54,"worst":46.42,"lost":0,"switch":2.95,"flag":"","note":"Before tuning"},
+  {"date":"2026-12-30","cable":"DAC","burst":50,"median":11.02,"p99":14.98,"p999":16.66,"p9999":19.34,"worst":40.78,"lost":0,"switch":3.41,"flag":"","note":"Before tuning"},
+  {"date":"2026-12-30","cable":"DAC","burst":1,"median":4.50,"p99":4.70,"p999":4.80,"p9999":4.94,"worst":5.23,"lost":0,"switch":2.23,"flag":"","note":"Linux tuned"},
+  {"date":"2026-12-30","cable":"DAC","burst":10,"median":7.01,"p99":8.18,"p999":8.47,"p9999":8.78,"worst":14.91,"lost":0,"switch":2.95,"flag":"","note":"Linux tuned"},
+  {"date":"2026-12-30","cable":"DAC","burst":50,"median":11.02,"p99":14.82,"p999":15.27,"p9999":15.62,"worst":15.99,"lost":0,"switch":3.42,"flag":"","note":"Linux tuned"},
+  {"date":"2026-12-30","cable":"DAC","burst":1,"median":3.82,"p99":4.23,"p999":4.44,"p9999":4.59,"worst":22.49,"lost":0,"switch":1.92,"flag":"","note":"Packets inlined"},
+  {"date":"2026-12-30","cable":"DAC","burst":10,"median":5.66,"p99":7.03,"p999":7.34,"p9999":7.58,"worst":7.88,"lost":0,"switch":2.29,"flag":"","note":"Packets inlined"},
+  {"date":"2026-12-30","cable":"DAC","burst":50,"median":9.74,"p99":13.62,"p999":14.18,"p9999":14.71,"worst":15.84,"lost":0,"switch":2.75,"flag":"","note":"Packets inlined"}
  ]
 }

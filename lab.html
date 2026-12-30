@@ -156,6 +156,7 @@ code { font-family: var(--mono); font-size: .92em; color: var(--ink); }
 .diagram svg.tall { display: none; }
 @media (max-width: 760px) { .stats { grid-template-columns: 1fr 1fr; } .two { grid-template-columns: 1fr; } .stat b { font-size: 25px; } .box { padding: 18px 16px; } nav .links { gap: 14px; } nav .wrap { gap: 12px; } nav .links a { white-space: nowrap; font-size: 12.5px; } footer .big { font-size: 19px; overflow-wrap: anywhere; } footer .flinks { flex-wrap: wrap; } .diagram .wide { display: none; } .diagram svg.tall { display: block; } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+.mc th:nth-child(n+2), .mc td:nth-child(n+2) { text-align: right !important; }
 </style>
 </head>
 <body>
@@ -175,12 +176,53 @@ code { font-family: var(--mono); font-size: .92em; color: var(--ink); }
   <p class="chart-note" style="margin-top:10px">Last tested <span id="updated"></span>. Simulated prices at 100,000 a second, one at a time.</p>
 
   <div class="box" style="margin-top:26px">
-    <div class="chart-title">Fixing one stall removed the slow tail</div>
+    <div class="chart-title">99.99% of trips: from 299 µs down to 4.6 µs</div>
     <p class="chart-note">Round-trip time in microseconds, from the typical trip to the slowest one. The scale is logarithmic: each step up is 10 times slower.</p>
     <div class="pick" id="pick" role="group" aria-label="Prices sent together"></div>
-    <div class="key"><span><i style="background:#7b828d"></i>Before the fix</span><span><i style="background:#e8590c"></i>After the fix</span></div>
+    <div class="key"><span><i style="background:#7b828d"></i>RJ45, with the stall</span><span><i style="background:#16181c"></i>RJ45, stall fixed</span><span><i style="background:#e8590c"></i>DAC cables, fully tuned</span></div>
     <div class="plot" id="plot"></div>
   </div>
+
+  <div id="nightly" hidden>
+    <h3 class="sub">Every night, automatically</h3>
+    <div class="box">
+      <div class="chart-title" id="ntitle"></div>
+      <p class="chart-note">Round-trip time in microseconds, one price at a time. The lab tests itself each night and publishes whatever it finds. Hollow dots mark nights with a known problem.</p>
+      <div class="key"><span><i style="background:#7b828d"></i>Slowest trip</span><span><i style="background:#e8590c"></i>99.99%</span><span><i style="background:#16181c"></i>Median</span></div>
+      <div class="plot" id="nplot"></div>
+      <p class="chart-note" id="nlast" style="margin:12px 0 0"></p>
+    </div>
+  </div>
+
+  <h3 class="sub">What the cables changed</h3>
+  <div class="prose">
+    <p>Once the stall was gone, I replaced the RJ45 modules with direct-attach copper (DAC) cables. <strong>The typical round trip fell from 14.98 µs to 4.49 µs, a 70% drop.</strong> RJ45 modules add delay encoding the signal at each end, and the loop crosses four links.</p>
+    <p>The slowest trips didn't improve consistently, so something other than the cables was causing them.</p>
+  </div>
+
+  <h3 class="sub">Closing the last spikes</h3>
+  <div class="prose">
+    <p>I logged every trip over 10 µs and matched each one to what Linux was doing at that moment. <strong>All 49 lined up with something interrupting the two test cores.</strong> The network caused none of them.</p>
+    <p>The biggest cause was cache-aware scheduling, a feature new in Linux 7.2, checking each core about once a second. The next was my own benchmark, which was using new memory mid-test. With those and a statistics job fixed, slow trips fell from 49 to 3 in the traced runs. A rare one still gets through: across five clean 60-second runs, the slowest trip ranged from 5 to 23 µs.</p>
+  </div>
+
+  <h3 class="sub">Skipping a trip to memory</h3>
+  <div class="prose">
+    <p>Normally the program tells the network card where a packet is, and the card fetches it from memory. I switched to sending small packets inside the instruction itself, which is called inlining. <strong>That took the median from 4.51 µs to 3.84 µs, a 15% drop.</strong></p>
+  </div>
+
+  <h3 class="sub">Multicast market data</h3>
+  <div class="prose">
+    <p>Exchanges usually send prices by multicast, as two identical feeds. I set up the same thing: the server joins both feeds with IGMP, the switch routes them between networks with PIM, and the trader uses whichever copy arrives first.</p>
+    <p><strong>The two routed feeds added 0.03 µs to the median.</strong> Then I dropped 20,012 prices from feed A on purpose. Feed B filled in every one, and no prices were lost.</p>
+    <p>Both feeds share one cable and one switch, so this tests the failover logic and not a hardware failure.</p>
+  </div>
+  <div class="scroll box" style="padding:0;margin-top:16px" tabindex="0" role="region" aria-label="Multicast results"><table class="mc"><thead><tr><th>Test</th><th>Median</th><th>99.99%</th><th>Worst</th><th>Lost</th></tr></thead><tbody>
+    <tr><td>Sent directly</td><td>3.82</td><td>4.59</td><td>22.49</td><td>0</td></tr>
+    <tr><td>Two multicast feeds</td><td>3.85</td><td>4.61</td><td>11.79</td><td>0</td></tr>
+    <tr><td>Feed A dropping 1 in 100</td><td>3.84</td><td>4.63</td><td>4.90</td><td>0</td></tr>
+  </tbody></table></div>
+  <p class="chart-note" style="margin-top:8px">Times are microseconds. The worst column is a single trip in each run, so it varies from run to run.</p>
 
   <h3 class="sub">Every published run</h3>
   <div class="scroll box" style="padding:0" tabindex="0" role="region" aria-label="Table of every published run"><table><thead><tr><th>Date</th><th>Cable</th><th>Sent together</th><th>Median</th><th>99%</th><th>99.9%</th><th>99.99%</th><th>Worst</th><th>Lost</th><th>Note</th></tr></thead><tbody id="rows"></tbody></table></div>
@@ -257,7 +299,16 @@ code { font-family: var(--mono); font-size: .92em; color: var(--ink); }
   {"date":"2026-12-29","cable":"RJ45","burst":50,"median":21.14,"p99":25.17,"p999":27.34,"p9999":350.46,"worst":402.90,"lost":0,"switch":null,"flag":"Stall present"},
   {"date":"2026-12-30","cable":"RJ45","burst":1,"median":14.98,"p99":15.26,"p999":15.41,"p9999":17.49,"worst":29.02,"lost":0,"switch":7.46,"flag":""},
   {"date":"2026-12-30","cable":"RJ45","burst":10,"median":17.39,"p99":18.61,"p999":19.89,"p9999":22.00,"worst":56.28,"lost":0,"switch":8.12,"flag":""},
-  {"date":"2026-12-30","cable":"RJ45","burst":50,"median":21.07,"p99":25.17,"p999":27.09,"p9999":29.71,"worst":46.74,"lost":0,"switch":8.55,"flag":""}
+  {"date":"2026-12-30","cable":"RJ45","burst":50,"median":21.07,"p99":25.17,"p999":27.09,"p9999":29.71,"worst":46.74,"lost":0,"switch":8.55,"flag":""},
+  {"date":"2026-12-30","cable":"DAC","burst":1,"median":4.49,"p99":4.71,"p999":4.89,"p9999":6.96,"worst":43.34,"lost":0,"switch":2.24,"flag":"","note":"Before tuning"},
+  {"date":"2026-12-30","cable":"DAC","burst":10,"median":6.99,"p99":8.18,"p999":9.61,"p9999":11.54,"worst":46.42,"lost":0,"switch":2.95,"flag":"","note":"Before tuning"},
+  {"date":"2026-12-30","cable":"DAC","burst":50,"median":11.02,"p99":14.98,"p999":16.66,"p9999":19.34,"worst":40.78,"lost":0,"switch":3.41,"flag":"","note":"Before tuning"},
+  {"date":"2026-12-30","cable":"DAC","burst":1,"median":4.50,"p99":4.70,"p999":4.80,"p9999":4.94,"worst":5.23,"lost":0,"switch":2.23,"flag":"","note":"Linux tuned"},
+  {"date":"2026-12-30","cable":"DAC","burst":10,"median":7.01,"p99":8.18,"p999":8.47,"p9999":8.78,"worst":14.91,"lost":0,"switch":2.95,"flag":"","note":"Linux tuned"},
+  {"date":"2026-12-30","cable":"DAC","burst":50,"median":11.02,"p99":14.82,"p999":15.27,"p9999":15.62,"worst":15.99,"lost":0,"switch":3.42,"flag":"","note":"Linux tuned"},
+  {"date":"2026-12-30","cable":"DAC","burst":1,"median":3.82,"p99":4.23,"p999":4.44,"p9999":4.59,"worst":22.49,"lost":0,"switch":1.92,"flag":"","note":"Packets inlined"},
+  {"date":"2026-12-30","cable":"DAC","burst":10,"median":5.66,"p99":7.03,"p999":7.34,"p9999":7.58,"worst":7.88,"lost":0,"switch":2.29,"flag":"","note":"Packets inlined"},
+  {"date":"2026-12-30","cable":"DAC","burst":50,"median":9.74,"p99":13.62,"p999":14.18,"p9999":14.71,"worst":15.84,"lost":0,"switch":2.75,"flag":"","note":"Packets inlined"}
  ]
 }
 </script>
@@ -266,38 +317,66 @@ const $=i=>document.getElementById(i), P=[["median","Median"],["p99","99%"],["p9
 const f=v=>v>=100?v.toFixed(0):v.toFixed(1), label=b=>b===1?"1 at a time":b+" at a time";
 const day=s=>new Date(s+"T12:00:00").toLocaleDateString("en-US",{year:"numeric",month:"short",day:"numeric"});
 let D,burst=1;
-function pair(){const r=D.runs.filter(x=>x.burst===burst&&x.cable==="RJ45");return [r.filter(x=>x.flag).at(-1),r.find(x=>!x.flag)];}
+function pair(){const r=D.runs.filter(x=>x.burst===burst&&x.cable==="RJ45");return [r.filter(x=>x.flag).at(-1),r.find(x=>!x.flag),D.runs.filter(x=>x.burst===burst&&x.cable==="DAC"&&!x.flag).at(-1)];}
 function draw(){
-  const [a,b]=pair(),W=Math.max(300,$("plot").clientWidth),S=W<560,H=S?300:340,L=44,R=S?26:40,T=20,B=34;
-  const x=i=>L+(S?14:30)+i*(W-L-R-(S?14:30))/4, y=v=>T+(H-T-B)*(1-Math.log10(v/5)/Math.log10(100));
-  let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Before the fix the 99.99% round trip was ${f(a.p9999)} microseconds and the worst ${f(a.worst)}. After, ${f(b.p9999)} and ${f(b.worst)}.">`;
+  const [a,b,c]=pair(),W=Math.max(300,$("plot").clientWidth),S=W<560,H=S?300:340,L=44,R=S?26:40,T=20,B=34;
+  const x=i=>L+(S?14:30)+i*(W-L-R-(S?14:30))/4, y=v=>T+(H-T-B)*(1-Math.log10(v/2.4)/Math.log10(240));
+  let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="99.99% round trip in microseconds: ${f(a.p9999)} with the stall, ${f(b.p9999)} after the fix, ${f(c.p9999)} with DAC cables and tuning. Median: ${f(a.median)}, ${f(b.median)} and ${f(c.median)}.">`;
   for(const v of [10,100]) s+=`<line x1="${L}" x2="${W-6}" y1="${y(v)}" y2="${y(v)}" stroke="#d9d5cd"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end" font-size="13" fill="#4e5560">${v}</text>`;
   P.forEach((p,i)=>s+=`<text x="${x(i)}" y="${H-8}" text-anchor="middle" font-size="13" fill="#4e5560">${p[1]}</text>`);
   s+=`<line id="cross" y1="${T}" y2="${H-B}" stroke="#4e5560" stroke-dasharray="3 3" visibility="hidden"/>`;
-  for(const [r,c,up] of [[a,"#7b828d",1],[b,"#e8590c",0]]){
-    s+=`<polyline fill="none" stroke="${c}" stroke-width="2.5" stroke-linejoin="round" points="${P.map((p,i)=>x(i)+","+y(r[p[0]])).join(" ")}"/>`;
-    P.forEach((p,i)=>{s+=`<circle cx="${x(i)}" cy="${y(r[p[0]])}" r="4.5" fill="${c}" stroke="#fbfaf8" stroke-width="2"/>`; if(i>2||(i===0&&!up)) s+=`<text x="${x(i)}" y="${y(r[p[0]])+(up?-12:22)}" text-anchor="middle" font-size="14" font-weight="600" fill="#16181c">${f(r[p[0]])}</text>`;});
+  for(const [r,col,o] of [[a,"#7b828d",null],[b,"#16181c",c],[c,"#e8590c",b]]){
+    s+=`<polyline fill="none" stroke="${col}" stroke-width="2.5" stroke-linejoin="round" points="${P.map((p,i)=>x(i)+","+y(r[p[0]])).join(" ")}"/>`;
+    P.forEach((p,i)=>{s+=`<circle cx="${x(i)}" cy="${y(r[p[0]])}" r="4.5" fill="${col}" stroke="#fbfaf8" stroke-width="2"/>`; const up=!o||r[p[0]]>o[p[0]]; if(i>2||(i===0&&o)) s+=`<text x="${x(i)}" y="${y(r[p[0]])+(up?-12:22)}" text-anchor="middle" font-size="14" font-weight="600" fill="#16181c">${f(r[p[0]])}</text>`;});
   }
   $("plot").innerHTML=s+'</svg><div class="tip" id="tip"></div>';
   const el=$("plot"),tip=$("tip"),cr=el.querySelector("#cross");
   el.onpointermove=e=>{const q=el.getBoundingClientRect(),m=e.clientX-q.left;let i=0;for(let k=1;k<5;k++)if(Math.abs(x(k)-m)<Math.abs(x(i)-m))i=k;
     cr.setAttribute("x1",x(i));cr.setAttribute("x2",x(i));cr.setAttribute("visibility","visible");
-    tip.innerHTML=`<b>${P[i][1]}</b><br>Before: ${a[P[i][0]].toFixed(2)} µs<br>After: ${b[P[i][0]].toFixed(2)} µs`;tip.style.display="block";
+    tip.innerHTML=`<b>${P[i][1]}</b><br>With the stall: ${a[P[i][0]].toFixed(2)} µs<br>Stall fixed: ${b[P[i][0]].toFixed(2)} µs<br>DAC, tuned: ${c[P[i][0]].toFixed(2)} µs`;tip.style.display="block";
     tip.style.left=Math.min(Math.max(0,x(i)+12),W-tip.offsetWidth)+"px";tip.style.top="96px";};
   el.onpointerleave=()=>{tip.style.display="none";cr.setAttribute("visibility","hidden");};
 }
 function render(d){D=d;
   const ok=d.runs.filter(r=>!r.flag&&r.burst===1),n=ok.at(-1);
   $("updated").textContent=day(n.date);
-  $("stats").innerHTML=[[n.median.toFixed(1)+" µs","typical round trip"],[n.p9999.toFixed(1)+" µs","or faster for 99.99% of trips"],[n.worst.toFixed(0)+" µs","slowest trip in the run"],[n.lost,"packets lost"]].map(s=>`<div class="stat"><b>${s[0]}</b><span>${s[1]}</span></div>`).join("");
+  $("stats").innerHTML=[[n.median.toFixed(1)+" µs","typical round trip"],[n.p9999.toFixed(1)+" µs","or faster for 99.99% of trips"],[f(n.worst)+" µs","slowest trip in the run"],[n.lost,"packets lost"]].map(s=>`<div class="stat"><b>${s[0]}</b><span>${s[1]}</span></div>`).join("");
   if(n.switch!=null)$("sw").textContent=n.switch.toFixed(2);
-  $("rows").innerHTML=[...d.runs].reverse().map(r=>`<tr><td>${day(r.date)}</td><td>${r.cable}</td><td>${r.burst}</td>${P.map(p=>`<td>${r[p[0]].toFixed(2)}</td>`).join("")}<td>${r.lost}</td><td>${r.flag||"Clean"}</td></tr>`).join("");
+  $("rows").innerHTML=[...d.runs].reverse().map(r=>`<tr><td>${day(r.date)}</td><td>${r.cable}</td><td>${r.burst}</td>${P.map(p=>`<td>${r[p[0]].toFixed(2)}</td>`).join("")}<td>${r.lost}</td><td>${r.flag||r.note||"Clean"}</td></tr>`).join("");
   $("pick").innerHTML=[1,10,50].map(b=>`<button type="button" data-b="${b}" aria-pressed="${b===burst}">${label(b)}</button>`).join("");
   $("pick").onclick=e=>{const b=+e.target.dataset.b;if(!b)return;burst=b;document.querySelectorAll("#pick button").forEach(k=>k.setAttribute("aria-pressed",+k.dataset.b===b));draw();};
   draw();}
 render(JSON.parse($("seed").textContent));
 if(location.protocol.startsWith("http"))fetch("data.json",{cache:"no-cache"}).then(r=>r.ok?r.json():0).then(d=>{if(d&&d.runs)render(d);}).catch(()=>{});
-let w=innerWidth;addEventListener("resize",()=>{if(innerWidth!==w){w=innerWidth;draw();}});
+const NIGHTLY="https://raw.githubusercontent.com/msf2105/lab-results/main/nightly.json";let N=[];
+function drawN(){
+  if(!N.length)return;const W=Math.max(300,$("nplot").clientWidth),H=250,L=44,R=W<560?34:46,T=22,B=32,V=N.slice(-60),n=V.length;
+  const hi=Math.max(10,...V.map(v=>v.worst))*1.25,lo=Math.min(4,...V.map(v=>v.median))*.8;
+  const x=i=>n===1?(L+W-R)/2:L+10+i*(W-L-R-10)/(n-1),y=v=>T+(H-T-B)*(1-Math.log(v/lo)/Math.log(hi/lo));
+  let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Nightly round-trip times. Latest median ${V[n-1].median}, slowest ${V[n-1].worst} microseconds.">`;
+  for(const v of [2,5,10,20,50,100,200,500,1000,5000])if(v>lo&&v<hi)s+=`<line x1="${L}" x2="${W-R+8}" y1="${y(v)}" y2="${y(v)}" stroke="#d9d5cd"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end" font-size="13" fill="#4e5560">${v}</text>`;
+  const sd=q=>new Date(q+"T12:00:00").toLocaleDateString("en-US",{month:"short",day:"numeric"});
+  s+=`<text x="${x(0)}" y="${H-8}" text-anchor="${n===1?"middle":"start"}" font-size="13" fill="#4e5560">${sd(V[0].date)}</text>`;if(n>1)s+=`<text x="${x(n-1)}" y="${H-8}" text-anchor="end" font-size="13" fill="#4e5560">${sd(V[n-1].date)}</text>`;
+  for(const [k,c] of [["worst","#7b828d"],["p9999","#e8590c"],["median","#16181c"]]){
+    s+=`<polyline fill="none" stroke="${c}" stroke-width="2" points="${V.map((v,i)=>x(i)+","+y(v[k])).join(" ")}"/>`;
+    V.forEach((v,i)=>s+=`<circle cx="${x(i)}" cy="${y(v[k])}" r="${n>30?2.5:4}" fill="${v.flag?"#fbfaf8":c}" stroke="${v.flag?c:"#fbfaf8"}" stroke-width="1.5"/>`);}
+  const z=V[n-1],pos=[["worst",y(z.worst)],["p9999",y(z.p9999)],["median",y(z.median)]];for(let i=1;i<3;i++)if(pos[i][1]-pos[i-1][1]<15)pos[i][1]=pos[i-1][1]+15;
+  pos.forEach(([k,q])=>s+=`<text x="${x(n-1)+9}" y="${q+4}" font-size="13" font-weight="600" fill="#16181c">${f(z[k])}</text>`);
+  $("nplot").innerHTML=s+'</svg><div class="tip" id="ntip"></div>';const el=$("nplot"),tip=$("ntip");
+  el.onpointermove=e=>{const m=e.clientX-el.getBoundingClientRect().left;let i=0;for(let k=1;k<n;k++)if(Math.abs(x(k)-m)<Math.abs(x(i)-m))i=k;const v=V[i];
+    tip.textContent="";for(const t of [day(v.date),"Slowest: "+v.worst.toFixed(2)+" µs","99.99%: "+v.p9999.toFixed(2)+" µs","Median: "+v.median.toFixed(2)+" µs",v.flag]){if(!t)continue;const q=document.createElement("div");q.textContent=t;tip.append(q);}
+    tip.style.display="block";tip.style.left=Math.min(Math.max(0,x(i)+12),W-tip.offsetWidth)+"px";tip.style.top="20px";};
+  el.onpointerleave=()=>{tip.style.display="none";};
+}
+function renderN(d){
+  N=(d.nights||[]).filter(v=>[v.median,v.p9999,v.worst].every(q=>typeof q==="number"&&q>0)&&/^\d{4}-\d\d-\d\d$/.test(v.date));if(!N.length)return;
+  const z=N.at(-1),clean=N.filter(v=>!v.flag).length;$("nightly").hidden=false;
+  $("ntitle").textContent=N.length===1?"First nightly run":`${clean} of ${N.length} nights clean`;
+  let t=`Latest run: ${day(z.date)}. `+(z.flag?`Known problem: ${z.flag}.`:"No problems found.");
+  if(z.one_feed_failing)t+=` With feed A dropping 1 in 100 prices, ${z.one_feed_failing.lost===0?"none were":z.one_feed_failing.lost+" were"} lost.`;
+  $("nlast").textContent=t;drawN();}
+if(location.protocol.startsWith("http"))fetch(NIGHTLY,{cache:"no-cache"}).then(r=>r.ok?r.json():0).then(d=>{if(d)renderN(d);}).catch(()=>{});
+let w=innerWidth;addEventListener("resize",()=>{if(innerWidth!==w){w=innerWidth;draw();drawN();}});
 </script>
 </body>
 </html>
