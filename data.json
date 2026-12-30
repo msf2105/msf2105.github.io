@@ -1,0 +1,11 @@
+{
+ "updated": "2026-12-30",
+ "runs": [
+  {"date":"2026-12-29","cable":"RJ45","burst":1,"median":15.02,"p99":15.22,"p999":15.37,"p9999":299.26,"worst":425.56,"lost":0,"switch":null,"flag":"Stall present"},
+  {"date":"2026-12-29","cable":"RJ45","burst":10,"median":17.46,"p99":18.61,"p999":20.40,"p9999":318.72,"worst":408.51,"lost":0,"switch":null,"flag":"Stall present"},
+  {"date":"2026-12-29","cable":"RJ45","burst":50,"median":21.14,"p99":25.17,"p999":27.34,"p9999":350.46,"worst":402.90,"lost":0,"switch":null,"flag":"Stall present"},
+  {"date":"2026-12-30","cable":"RJ45","burst":1,"median":14.98,"p99":15.26,"p999":15.41,"p9999":17.49,"worst":29.02,"lost":0,"switch":7.46,"flag":""},
+  {"date":"2026-12-30","cable":"RJ45","burst":10,"median":17.39,"p99":18.61,"p999":19.89,"p9999":22.00,"worst":56.28,"lost":0,"switch":8.12,"flag":""},
+  {"date":"2026-12-30","cable":"RJ45","burst":50,"median":21.07,"p99":25.17,"p999":27.09,"p9999":29.71,"worst":46.74,"lost":0,"switch":8.55,"flag":""}
+ ]
+}
